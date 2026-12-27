@@ -26,6 +26,16 @@
   .mitte { margin: auto 0; display: flex; flex-direction: column; gap: 18px; }
   #satz mark { background: #ffd54a; color: #000; } #satz.falsch { background: #7a1f1f; }
   .klein { font-size: 14px; color: #999; } .neustart { background: none; color: #999; font-size: 15px; padding: 4px; }
+  .auswertung { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 12px; }
+  .auswertung table { font-size: 17px; } .auswertung h1 { font-size: 24px; } .auswertung p { font-size: 16px; }
+  .auswertung th { font-size: 14px; color: #bbb; font-weight: 600; } .auswertung .gross { padding: 14px; font-size: 21px; flex: none; }
+  .tempo { display: flex; gap: 8px; } .tempo button { flex: 1; padding: 9px; background: #333; font-size: 16px; }
+  .tempo button.an { background: #0a6cff; font-weight: 700; }
+  .fall { text-align: left; font-size: 15px; margin-top: 8px; }
+  .strecke { display: flex; align-items: center; height: 30px; margin-top: 3px; }
+  .strecke i { height: 16px; } .strecke .r { background: #ffb020; } .strecke .b { background: #e00000; }
+  .strecke svg { flex: none; width: 42px; height: 22px; margin-left: 2px; }
+  .legende { font-size: 14px; color: #bbb; } .legende b { display: inline-block; width: 12px; height: 12px; margin: 0 4px 0 8px; }
   #quer { display: none; position: fixed; inset: 0; background: #111; align-items: center; justify-content: center; font-size: 26px; }
   @media (orientation: landscape) and (max-height: 500px) { #quer { display: flex; } }
 </style>
@@ -43,6 +53,7 @@ function seite(html) { clearTimeout(timer); app.innerHTML = html; }
 function tipp(id, fn) { document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); fn(e); }); }
 // Weiter-Knöpfe reagieren erst auf "click", damit ein Tipp nicht auf der nächsten Seite landet
 function knopf(id, fn) { const seit = performance.now(); document.getElementById(id).addEventListener('click', () => { if (performance.now() - seit > 400) fn(); }); }
+function knopfSofort(id, fn) { document.getElementById(id).addEventListener('click', fn); }
 function mittel(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
 
 function start() {
@@ -140,18 +151,44 @@ function tastatur() {
   zeigeSatz();
 }
 
+// Auto von der Seite, fährt nach rechts
+const AUTO = '<svg viewBox="0 0 42 22" aria-hidden="true"><path fill="#fff" d="M2 16V11l5-2 5-7h14l8 7 6 2v5z"/><circle cx="11" cy="17" r="4" fill="#888"/><circle cx="31" cy="17" r="4" fill="#888"/></svg>';
+const reaktionsweg = (v, ms) => Math.round(v / 3.6 * ms / 1000);
+const bremsweg = v => Math.round((v / 10) ** 2 / 2); // Faustformel Gefahrbremsung
+
 function ergebnis() {
   laeuft = false;
   const sek = ms => (ms / 1000).toFixed(2).replace('.', ',') + ' s';
-  const diff = (mit - ohne) / 1000;
-  const zeilen = [30, 50, 100].map(v => `<tr><td>bei ${v} km/h</td><td><b>${Math.round(v / 3.6 * diff)} m</b></td></tr>`).join('');
-  seite(`<div class="mitte"><h1>Dein Ergebnis</h1>
-    <table><tr><td>ohne Ablenkung</td><td><b>${sek(ohne)}</b></td></tr><tr><td>mit Handy</td><td><b>${sek(mit)}</b></td></tr></table>
-    ${Math.round(30 / 3.6 * diff) >= 1
-      ? `<p>So viel <b>weiter fährst du</b>, bevor du überhaupt bremst:</p><table>${zeilen}</table>`
-      : '<p>Diesmal gab es kaum einen Unterschied. Im echten Verkehr ist aber auch der Blick von der Straße weg.</p>'}
+  const zeilen = [30, 50, 100].map(v => {
+    const a = reaktionsweg(v, ohne), b = reaktionsweg(v, mit);
+    return `<tr><td>${v} km/h</td><td>${a} m</td><td>${b} m</td><td><b>${b > a ? '+' + (b - a) + ' m' : '–'}</b></td></tr>`;
+  }).join('');
+  seite(`<div class="auswertung"><h1>Dein Ergebnis</h1>
+    <p>Reaktionszeit ohne Handy <b>${sek(ohne)}</b><br>mit Handy <b>${sek(mit)}</b></p>
+    <p><b>Diesen Weg fährst du, bevor du überhaupt bremst:</b></p>
+    <table><tr><th>Tempo</th><th>ohne Handy</th><th>mit Handy</th><th>mehr durch das Handy</th></tr>${zeilen}</table>
+    ${reaktionsweg(100, mit) <= reaktionsweg(100, ohne) ? '<p>Diesmal gab es kaum einen Unterschied. Im echten Verkehr ist aber auch der Blick von der Straße weg.</p>' : ''}
+    <p><b>Bis das Auto steht (Anhalteweg):</b></p>
+    <div class="tempo">${[30, 50, 100].map(v => `<button id="v${v}">${v} km/h</button>`).join('')}</div>
+    <div id="bild"></div>
+    <p><b>Gerechnet mit deiner Fingerzeit.</b> Im Auto dauert es länger, Faustformel: 1 Sekunde.</p>
+    <p class="legende"><b style="background:#ffb020"></b>Reaktionsweg<b style="background:#e00000"></b>Bremsweg<br>Bremsweg nach Faustformel: Gefahrbremsung, trockene Straße. Alle Werte gerundet.</p>
     <button class="gross" id="neu">Nächste Person</button></div>`);
+  [30, 50, 100].forEach(v => knopfSofort('v' + v, () => zeichne(v)));
+  zeichne(50);
   knopf('neu', start);
+}
+
+function zeichne(v) {
+  const br = bremsweg(v);
+  const laengster = reaktionsweg(v, Math.max(ohne, mit)) + br;
+  // 46 Pixel bleiben für das Auto frei
+  const balken = (klasse, m) => `<i class="${klasse}" style="width:calc((100% - 46px) * ${(m / laengster).toFixed(4)})"></i>`;
+  document.getElementById('bild').innerHTML = [['Ohne Handy', ohne], ['Mit Handy', mit]].map(([name, ms]) => {
+    const r = reaktionsweg(v, ms);
+    return `<div class="fall">${name}: ${r} m + ${br} m = <b>${r + br} m</b><div class="strecke">${balken('r', r)}${balken('b', br)}${AUTO}</div></div>`;
+  }).join('');
+  [30, 50, 100].forEach(x => { document.getElementById('v' + x).className = x === v ? 'an' : ''; });
 }
 
 // Wechselt jemand die App, beginnt der Test von vorn
