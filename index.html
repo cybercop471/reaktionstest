@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reaktionstest">
+<title>Reaktionstest</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, sans-serif; background: #111; color: #fff; height: 100dvh; overflow: hidden; touch-action: none;
+         padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); }
+  #app { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px 0; text-align: center; }
+  h1 { font-size: 30px; } p { font-size: 19px; line-height: 1.4; }
+  button { border: 0; border-radius: 14px; font: inherit; color: #fff; }
+  .gross { font-size: 26px; font-weight: 700; padding: 22px; background: #0a6cff; }
+  .lampe { flex: 1; min-height: 90px; border-radius: 16px; background: #1f7a3a; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 800; }
+  .lampe.rot { background: #e00000; }
+  .bremse { background: #444; font-size: 30px; font-weight: 800; padding: 28px; }
+  #satz { font-size: 20px; } #satz b { color: #5fd16f; }
+  .reihe { display: flex; gap: 4px; justify-content: center; }
+  .taste { flex: 1; max-width: 42px; height: 46px; background: #333; font-size: 20px; border-radius: 6px; }
+  .leer { max-width: none; }
+  table { width: 100%; font-size: 21px; border-collapse: collapse; }
+  td, th { padding: 9px 4px; border-bottom: 1px solid #333; }
+  .mitte { margin: auto 0; display: flex; flex-direction: column; gap: 18px; }
+  #satz mark { background: #ffd54a; color: #000; } #satz.falsch { background: #7a1f1f; }
+  .klein { font-size: 14px; color: #999; } .neustart { background: none; color: #999; font-size: 15px; padding: 4px; }
+  #quer { display: none; position: fixed; inset: 0; background: #111; align-items: center; justify-content: center; font-size: 26px; }
+  @media (orientation: landscape) and (max-height: 500px) { #quer { display: flex; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="quer">Bitte hochkant halten</div>
+<script>
+const app = document.getElementById('app');
+const DURCHGAENGE = 3;
+const SAETZE = ['ich bin gleich da', 'bringst du brot mit', 'wir sehen uns um acht', 'ruf mich bitte an', 'bin noch im stau'];
+let offlineText = 'Noch nicht ohne Netz bereit', laeuft = false, ablenkung, zeiten, ohne, mit, rotSeit, timer, satz, pos, letzteTaste, fruehestens;
+
+function seite(html) { clearTimeout(timer); app.innerHTML = html; }
+function tipp(id, fn) { document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); fn(e); }); }
+// Weiter-Knöpfe reagieren erst auf "click", damit ein Tipp nicht auf der nächsten Seite landet
+function knopf(id, fn) { const seit = performance.now(); document.getElementById(id).addEventListener('click', () => { if (performance.now() - seit > 400) fn(); }); }
+function mittel(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
+
+function start() {
+  laeuft = false;
+  seite(`<div class="mitte"><h1>Ablenkung am Steuer</h1>
+    <p>Runde 1: Du achtest nur auf die Ampel.<br>Runde 2: Du schreibst nebenbei eine Nachricht.</p>
+    <p>Wird es <b style="color:#ff5555">ROT</b>, sofort auf <b>BREMSEN</b> tippen.</p>
+    <button class="gross" id="los">Runde 1 starten</button>
+    <p class="klein">Eine Vorführung, keine Messung deiner Fahrtauglichkeit: Finger statt Fuß, nur ${DURCHGAENGE} Versuche.</p>
+    <p class="klein" id="offline">${offlineText}</p></div>`);
+  knopf('los', () => runde(false));
+}
+
+function runde(mitAblenkung) { laeuft = true; ablenkung = mitAblenkung; zeiten = []; satz = 0; pos = 0; durchgang(); }
+
+function durchgang() {
+  rotSeit = null; letzteTaste = -Infinity;
+  seite(`<p>${ablenkung ? 'Runde 2' : 'Runde 1'} · ${zeiten.length + 1} von ${DURCHGAENGE}</p>
+    <button class="neustart" id="neustart">Neu beginnen</button>
+    <div class="lampe" id="lampe">Fahren</div>
+    <button class="bremse" id="bremse">BREMSEN</button>
+    ${ablenkung ? '<p id="satz"></p><div id="tasten"></div>' : ''}`);
+  knopf('neustart', start);
+  tipp('bremse', bremsen);
+  if (ablenkung) tastatur();
+  fruehestens = performance.now() + 2000 + Math.random() * 4000;
+  warten();
+}
+
+// Rot kommt erst nach der Wartezeit, in Runde 2 nur während wirklich getippt wird
+function warten() {
+  const jetzt = performance.now();
+  // quer gehalten: erst wieder hochkant
+  if (typeof matchMedia === 'function' && matchMedia('(orientation: landscape) and (max-height: 500px)').matches) { timer = setTimeout(warten, 200); return; }
+  // spätestens 8 s danach wird es auf jeden Fall rot, damit der Test nie hängen bleibt
+  if (jetzt >= fruehestens && (!ablenkung || jetzt - letzteTaste < 1200 || jetzt >= fruehestens + 8000)) {
+    const l = document.getElementById('lampe');
+    l.classList.add('rot'); l.textContent = 'STOPP!';
+    requestAnimationFrame(t => { rotSeit = t; });
+    return;
+  }
+  timer = setTimeout(warten, 50);
+}
+
+function bremsen(e) {
+  if (rotSeit === null) return meldung('Zu früh!', 'Warte, bis es rot wird.', durchgang);
+  let ms = e.timeStamp - rotSeit;
+  if (ms < 100) return meldung('Zu früh!', 'Warte, bis es rot wird.', durchgang);
+  // ganz übersehen zählt mit: höchstens 3 s, damit ein Ausreißer nicht alles verzerrt
+  ms = Math.min(ms, 3000);
+  zeiten.push(ms);
+  meldung((ms / 1000).toFixed(2).replace('.', ',') + ' s', 'Deine Reaktionszeit', () => {
+    if (zeiten.length < DURCHGAENGE) return durchgang();
+    if (!ablenkung) { ohne = mittel(zeiten); return zwischen(); }
+    mit = mittel(zeiten); ergebnis();
+  });
+}
+
+function meldung(titel, text, weiter) {
+  seite(`<div class="mitte"><h1>${titel}</h1><p>${text}</p><button class="gross" id="weiter">Weiter</button></div>`);
+  knopf('weiter', weiter);
+}
+
+function zwischen() {
+  meldung('Jetzt mit Handy', 'Schreibe den Satz unten ab. Die Ampel behältst du trotzdem im Blick.', () => runde(true));
+}
+
+function zeigeSatz() {
+  const s = SAETZE[satz % SAETZE.length];
+  const z = s[pos] === ' ' ? '␣' : s[pos];
+  document.getElementById('satz').innerHTML = `<b>${s.slice(0, pos)}</b><mark>${z}</mark>${s.slice(pos + 1)}`;
+}
+
+function tastatur() {
+  const t = document.getElementById('tasten');
+  t.style.display = 'flex'; t.style.flexDirection = 'column'; t.style.gap = '6px';
+  for (const reihe of ['qwertzuiop', 'asdfghjkl', 'yxcvbnm', ' ']) {
+    const d = document.createElement('div'); d.className = 'reihe';
+    for (const z of reihe) {
+      const b = document.createElement('button');
+      b.className = 'taste' + (z === ' ' ? ' leer' : ''); b.textContent = z === ' ' ? 'Leertaste' : z;
+      b.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        const s = SAETZE[satz % SAETZE.length];
+        document.getElementById('satz').className = z === s[pos] ? '' : 'falsch';
+        if (z !== s[pos]) return;
+        letzteTaste = performance.now(); pos++;
+        if (pos === s.length) { satz++; pos = 0; }
+        zeigeSatz();
+      });
+      d.appendChild(b);
+    }
+    t.appendChild(d);
+  }
+  zeigeSatz();
+}
+
+function ergebnis() {
+  laeuft = false;
+  const sek = ms => (ms / 1000).toFixed(2).replace('.', ',') + ' s';
+  const diff = (mit - ohne) / 1000;
+  const zeilen = [30, 50, 100].map(v => `<tr><td>bei ${v} km/h</td><td><b>${Math.round(v / 3.6 * diff)} m</b></td></tr>`).join('');
+  seite(`<div class="mitte"><h1>Dein Ergebnis</h1>
+    <table><tr><td>ohne Ablenkung</td><td><b>${sek(ohne)}</b></td></tr><tr><td>mit Handy</td><td><b>${sek(mit)}</b></td></tr></table>
+    ${Math.round(30 / 3.6 * diff) >= 1
+      ? `<p>So viel <b>weiter fährst du</b>, bevor du überhaupt bremst:</p><table>${zeilen}</table>`
+      : '<p>Diesmal gab es kaum einen Unterschied. Im echten Verkehr ist aber auch der Blick von der Straße weg.</p>'}
+    <button class="gross" id="neu">Nächste Person</button></div>`);
+  knopf('neu', start);
+}
+
+// Wechselt jemand die App, beginnt der Test von vorn
+document.addEventListener('visibilitychange', () => { if (document.hidden && laeuft) start(); });
+
+start();
+
+// Seite auf dem Gerät speichern, damit sie ohne Netz läuft, und das anzeigen
+function zeigeOffline(text) {
+  offlineText = text;
+  const el = document.getElementById('offline');
+  if (el) el.textContent = text;
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    // Haken nur, wenn die Kopie wirklich da ist
+    .then(() => caches.match('./', { cacheName: 'reaktionstest-v1' }))
+    .then(kopie => { if (kopie) zeigeOffline('✓ Ohne Netz bereit'); })
+    .catch(() => zeigeOffline('Ohne Netz nicht nutzbar'));
+  navigator.serviceWorker.addEventListener('message', () => zeigeOffline('Ohne Netz nicht nutzbar'));
+}
+</script>
+</body>
+</html>
